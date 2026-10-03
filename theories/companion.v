@@ -533,7 +533,13 @@ Global Opaque T.
 
 (** * Characterisation of Hur et al.' function G using the companion *)
 
+
+
 Module paco.
+(* a helpful search procedure for paco proofs *)
+Lemma cupx_leq {X} {L: CompleteLattice X} (x y z: X): x <= z -> y <= z -> cup x y <= z.
+Proof. intros. now apply cup_spec. Qed.
+Ltac cupauto := eauto 10 using cupx_leq, leq_xcup.
 Section s.
 
  Context {X} {L: CompleteLattice X}. 
@@ -569,10 +575,89 @@ Section s.
    rewrite G_bt. apply antisym. intro. apply id_t.
    unfold bt. now rewrite compA, compat_t, <-compA, tt_t.
  Qed.
- 
+
+(* paco rules *)
+
+Lemma paco_rule_init : G b bot == gfp b. 
+  Proof. 
+    apply antisym; cbn; apply gfp_leq; intro x; cbn. 
+    now apply b, cup_spec.
+    now apply b, cup_r. 
+Qed. 
+
+Lemma paco_rule_unfold r : G b r == b (cup r (G b r)). 
+  Proof. 
+    apply antisym. 
+    cbn. rewrite gfp_fp at 1. cbn.  
+    apply b. cupauto.
+    cbn. rewrite gfp_fp at 2. 
+    apply b. cupauto. 
+Qed. 
+
+Lemma paco_rule_acc (y : X) r : (y <= G b r) <-> (y <= G b (cup r y)). 
+  Proof. 
+  split; cbn [body G]; intros H.
+  - etransitivity; [apply H|].  
+    apply gfp_leq. 
+    intro x. apply b. 
+    cupauto. 
+  - etransitivity; [apply H|].  
+    apply leq_gfp.
+    rewrite gfp_fp at 1. 
+    apply b. 
+    (* now chase the unions *) 
+    cupauto. 
+Qed. 
+
+(* compose later *)  
  (* note: tb < bt = tbt < t *)
 End s.
 End paco.
+
+Module gpaco. 
+ Section s. 
+ Export paco.
+   
+ Context {X} {L: CompleteLattice X}.
+ 
+(* gpaco *)
+ Program Definition Ĝ (b : mon X) r : mon X := {| body g := cup r (G b (cup r g))|}. 
+ Next Obligation.
+  intros x y H. 
+  apply cup_spec; split. 
+  apply cup_l. 
+  apply leq_xcup; right. 
+  apply gfp_leq.
+  intros a. apply b.
+  cupauto.  
+Qed.
+
+Variable b : mon X. 
+
+Lemma gpaco_rule_init : Ĝ b bot bot == gfp b. 
+  Proof. 
+  (* we specifically go through G, as the paper does *)
+  enough (Ĝ b bot bot == G b bot). 
+  { rewrite H. apply paco_rule_init. }
+  apply antisym; cbn.
+  apply cup_spec; split; cupauto.
+  apply gfp_leq.
+  intro a. apply b. cupauto.
+  apply leq_xcup; right. 
+  apply gfp_leq. intro a. apply b. cupauto.  
+Qed.
+
+Lemma gpaco_rule_final r g : cup r (G b g) <= Ĝ b r g. 
+  Proof. 
+  cbn. apply cup_spec; split. cupauto. 
+  apply leq_xcup; right. 
+  apply gfp_leq. intro a. apply b. cupauto. 
+Qed. 
+  
+
+End s.   
+End gpaco. 
+
 
 
 (** * properties of the companion w.r.t. the final chain *)
