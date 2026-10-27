@@ -799,6 +799,170 @@ End chain.
 
 
 
+(** * AI: The companion and tower induction are interderivable
+
+  Q: is every property provable with the companion (or the second-order
+  companion) provable by tower induction, and conversely?
+
+  Both methods live in the same logic, where every theorem about [C] or
+  [t] is provable from their definitions; so the question is read as:
+  is each method's _proof principle_ derivable from the other's?  The
+  answer is yes in both directions, up to [==]:
+
+  (1) [tower_from_companion]: any function above all compatible functions
+      validates tower induction over its post-fixpoints, for predicates
+      that respect [==].  For the companion itself this is
+      [tower_from_companion'], whose hypotheses mirror [tower.tower]: the
+      post-fixpoints of [t] play the role of the elements of the chain.
+      The proof uses only the universal property of the companion
+      (compatible functions are below [t]); the chain is never mentioned.
+
+  (2) [companion_from_tower], [accumulate_from_tower]: conversely, the
+      companion is definable from the chain ([chain.t'], the infimum of
+      the chain elements above [x]); its universal property and the
+      coinduction-up-to ([accumulate]) rule follow by tower induction
+      alone, without the companion.  (That they agree with [t] is
+      [chain.tt'].)
+
+  (3) [chain_t_pfp], [t_pfp_chain]: the two induction domains coincide up
+      to [==]: elements of the chain are post-fixpoints of [t], and every
+      post-fixpoint of [t] is [==] to an element of the chain.
+
+  The only gap is intensional.  Tower induction ([tower.tower]) proves
+  [P] for the elements of [C] even when [P] does not respect [==]; the
+  companion only determines elements up to [==], so (1) needs [P] to be
+  extensional.  The gap cannot be exhibited inside Rocq: in lattices
+  where [==] implies [=] (e.g. predicates, under functional and
+  propositional extensionality) it disappears, and without those axioms
+  an intensional counterexample would need a model refuting them.
+
+  All of this is constructive.
+
+  The second-order companion [T = t B] is the companion of [B] on
+  [mon X], so (1)-(3) apply to it with [b := B] ([Tower_from_companion]). *)
+
+Module towers.
+Import tower.
+Section s.
+ Context {X} {L: CompleteLattice X}.
+ Variable b: mon X.
+
+ (** ** AI: (1) Tower induction from the companion *)
+
+ (** AI: the closure of [x] into an inf-closed predicate [P] *)
+ Program Definition clo (P: X -> Prop): mon X :=
+   {| body x := inf (fun y => P y /\ x <= y) |}.
+ Next Obligation.
+   intros x y H. apply inf_spec. intros z [Pz yz].
+   apply leq_infx. split; [assumption|]. now rewrite H.
+ Qed.
+
+ Lemma clo_ext P x: x <= clo P x.
+ Proof. apply inf_spec. now intros ? [_ ?]. Qed.
+
+ Lemma clo_P P: inf_closed P -> forall x, P (clo P x).
+ Proof. intros HP x. apply HP. now intros ? [? _]. Qed.
+
+ (** AI: if [P] is closed under [b] and infima, its closure is compatible *)
+ Lemma compat_clo P: inf_closed P -> (forall x, P x -> P (b x)) ->
+   clo P ° b <= b ° clo P.
+ Proof.
+   intros Hinf Hb x. apply leq_infx. split.
+   - apply Hb, clo_P, Hinf.
+   - apply b, clo_ext.
+ Qed.
+
+ Theorem tower_from_companion (τ: mon X):
+   (forall f: mon X, compat b f -> f <= τ) ->
+   forall P: X -> Prop, Proper (weq ==> iff) P ->
+   inf_closed P -> (forall x, P x -> P (b x)) ->
+   forall c, τ c <= c -> P c.
+ Proof.
+   intros Hτ P HP Hinf Hb c Hc.
+   assert (E: clo P c == c).
+   { apply antisym; [|apply clo_ext].
+     etransitivity; [apply (Hτ _ (compat_clo Hinf Hb))|exact Hc]. }
+   apply (HP _ _ E), clo_P, Hinf.
+ Qed.
+
+ (** AI: for the companion, [b] need only preserve [P] on post-fixpoints of
+     [t], exactly as [tower.tower] only asks it on chain elements *)
+ Corollary tower_from_companion' (P: X -> Prop):
+   Proper (weq ==> iff) P -> inf_closed P ->
+   (forall x, t b x <= x -> P x -> P (b x)) ->
+   forall c, t b c <= c -> P c.
+ Proof.
+   intros HP Hinf Hb c Hc.
+   enough (H: t b c <= c /\ P c) by apply H.
+   revert c Hc. apply (tower_from_companion (τ := t b) (fun f Hf => leq_t Hf)).
+   - intros x y E. now rewrite E.
+   - apply inf_closed_and; [apply inf_closed_leq|exact Hinf].
+   - intros x [Hx Px]. split; [|now apply Hb].
+     etransitivity; [apply compat_t|]. now apply b.
+ Qed.
+
+ (** ** AI: (2) The companion from tower induction *)
+
+ Notation t' := (chain.t' b).
+
+ Theorem companion_from_tower:
+   t' ° b <= b ° t' /\ (forall f: mon X, f ° b <= b ° f -> f <= t').
+ Proof.
+   split; [apply chain.compat_t'|].
+   intros f Hf x. apply inf_spec. intros c [Cc xc].
+   transitivity (f c); [now apply f|].
+   exact (compat_chain (chain Cc) Hf).
+ Qed.
+
+ (** AI: the coinduction-up-to rule ([accumulate]), by tower induction *)
+ Theorem accumulate_from_tower x y: y <= b (t' (cup x y)) -> y <= t' x.
+ Proof.
+   intro H. apply inf_spec. intros c [Cc xc]. revert xc.
+   induction Cc as [c Cc IH|T HT IH]; intro xc.
+   - assert (xc': x <= c) by (etransitivity; [exact xc|exact (b_chain (chain Cc))]).
+     assert (yc: y <= c) by (apply IH, xc').
+     rewrite H. apply b. apply leq_infx. split; [exact Cc|].
+     apply cup_spec. now split.
+   - apply inf_spec. intros u Tu. apply IH; [exact Tu|].
+     rewrite xc. now apply leq_infx.
+ Qed.
+
+ (** ** AI: (3) The induction domains coincide up to [==] *)
+
+ Lemma chain_t_pfp (c: Chain b): t b (elem c) <= elem c.
+ Proof. apply chain.t_chain. Qed.
+
+ Lemma t_pfp_chain c: t b c <= c -> exists c', C b c' /\ c' == c.
+ Proof.
+   intro H. exists (t' c). split; [apply chain.Ct'|].
+   rewrite <-chain.tt'. apply antisym; [exact H|apply id_t].
+ Qed.
+End s.
+
+(** ** AI: The second-order companion *)
+
+Section s2.
+ Context {X} {L: CompleteLattice X}.
+ Variable b: mon X.
+
+ (** AI: tower induction over the functions [f] with [T f <= f], from the
+     universal property of [T] *)
+ Corollary Tower_from_companion (P: mon X -> Prop):
+   Proper (weq ==> iff) P -> inf_closed P ->
+   (forall f, T b f <= f -> P f -> P (B b f)) ->
+   forall f, T b f <= f -> P f.
+ Proof. apply (tower_from_companion' (B b)). Qed.
+
+ (** AI: and conversely, [T] from the final chain of [B] *)
+ Corollary Companion_from_tower:
+   chain.t' (B b) ° B b <= B b ° chain.t' (B b) /\
+   (forall F: mon (mon X), F ° B b <= B b ° F -> F <= chain.t' (B b)).
+ Proof. apply companion_from_tower. Qed.
+End s2.
+End towers.
+
+
+
 (* experiements with mon functions on sets *)
 (* 
   (* t: mon X *)
