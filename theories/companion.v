@@ -960,37 +960,3 @@ Section s2.
  Proof. apply companion_from_tower. Qed.
 End s2.
 End towers.
-
-
-
-(* experiements with mon functions on sets *)
-(* 
-  (* t: mon X *)
-  (* want to look at mon (X -> Prop) *)
- Definition foo x (C : X -> Prop) y := C y /\ x <= y.
- Check (foo _). 
- Goal forall x, Proper (leq ==> leq) (foo x).
- Proof. monauto. Qed.
-
-  (* typechecking *)
-  Check t. 
-  Check b. 
-  Check gfp.
-  
-  (* next: prove that (mon X) -> Prop is a complete lattice *)
-
-  (* (mon X) -> Prop  : sets of mon X *) 
-  (* take the inf of that gives us a mon X *)
-  (* we want the inf of ? to be the mon X such that it is the companion t *)
-  (* goal: find the set TS : ((mon X) -> Prop) such that inf TS : mon X = t. *)
-
-  Check (inf (fun C => foo _ C _)).  
- (* (foo x) in (mon (X -> Prop)) *)
-
-  (* #[global] Instance CompleteLattice_monsets : CompleteLattice ((mon X) -> Prop) := 
-  {|
-    leq := fun _ _ => 
-    top := fun _ => True ;
-    bot := fun _ => False ; 
-
-   |}. *) *)

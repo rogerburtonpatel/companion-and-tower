@@ -52,9 +52,7 @@ Section s.
           
   (** helpers for proving reflexivity/symmetry/transitivity of chain elements *)
   Lemma inf_closed_reflexive: inf_closed (@Reflexive A).
-  Proof. red. red. intros. Set Printing All. cbn. red. 
-        intros. Unset Printing All. cbv in H. 
-  cbv. firstorder. Qed.
+  Proof. cbv. firstorder. Qed.
   Lemma inf_closed_symmetric: inf_closed (@Symmetric A).
   Proof. cbv. firstorder. Qed.
   Lemma inf_closed_transitive: inf_closed (@Transitive A).
