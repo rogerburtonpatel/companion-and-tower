@@ -1,0 +1,43 @@
+This is the Coq development accompanying the CPP submission
+
+  Tower Induction and Up-To Techniques for CCS with Fixed Points
+
+The development is divided into two parts:
+
+  order: Part of a (work in progress) formalization of order theory in Coq
+  companion: The development of the paper
+  extras: Preservation for Curry style System F using the dual companion
+
+You can run make from this directory to build the development for the paper and
+produce coqdoc documentation. This has been tested with Coq 8.5pl2 and Ssreflect 1.5.
+Alternatively, you can browse to
+
+  https://www.ps.uni-saarland.de/extras/companions/
+
+and have a look at the development and documentation there.
+
+The following table summarizes the relevant files for the different sections of
+the paper.
+
+| Section                          | Files                                                        |
+|----------------------------------+--------------------------------------------------------------|
+| 2: Lattice Theory Preliminaries  | order, companion/prelim.v                                    |
+| 3: Towers and Companions         | companion/companion.v                                        |
+| 4: CCS with Replication          | companion/{companion_rel.v, ccs_rep_lang.v, ccs_rep_bisim.v} |
+| 5: CCS with Recursive Processes  | companion/{ccs_mu_syn.v, ccs_mu_sem.v, ccs_mu_bisim.v}       |
+| 6: Parameterized Tower Induction | companion/companion_param.v                                  |
+| 7: Sound Up-To Techniques        | companion/companion_sound.v                                  |
+| 8: Coq Formalization             | companion/companion_mu.v                                     |
+
+Each File also contains the relevant section and lemma numbers as coqdoc
+comments.  If you want to look up the proof for a certain lemma, take a look at
+the table of contents from the generated documentation.
+
+----
+
+The development of System F under extras additionally depends on the Autosubst
+library, which is available at:
+
+  https://www.ps.uni-saarland.de/autosubst/
+
+You have to run "make extras" in order to built the contents of the extras directory.

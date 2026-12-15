@@ -1,0 +1,14 @@
+-R ../order Ord
+-R . Companion
+prelim.v
+companion.v
+companion_rel.v
+companion_mu.v
+ccs_rep_lang.v
+ccs_rep_bisim.v
+fin.v
+ccs_mu_syn.v
+ccs_mu_sem.v
+ccs_mu_bisim.v
+companion_param.v
+companion_sound.v
