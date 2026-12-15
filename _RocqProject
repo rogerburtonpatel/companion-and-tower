@@ -1,4 +1,4 @@
-	-arg -w -arg -undo-batch-mode
+-arg -w -arg -undo-batch-mode
 
 -R theories/ Coinduction
 
@@ -6,6 +6,7 @@ theories/lattice.v
 theories/tower.v
 theories/companion.v
 theories/rel.v
+theories/reification.v
 theories/tactics.v
 theories/tests.v
 theories/all.v

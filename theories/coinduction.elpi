@@ -1,0 +1,259 @@
+%% [find.gfp P B] looks for an occurrence of [gfp ?B] in [P], modulo conversion, and returns [B]
+%
+func find.gfp term -> term.
+%
+find.gfp {{lp:P /\ _}} B :- !, find.gfp P B.
+find.gfp (prod X S P) B :- !,  pi x \ decl x X S ==> find.gfp (P x) B.
+% easy case: when gfp occurs explicitly
+find.gfp (app [{{@gfp}},_,_,B|_]) B :- !.
+% harder case: when gfp occurs under an other name
+% in that case we must guess how many arguments to skip before finding it
+find.gfp (app L) B :- xfind.gfp {std.rev L} B, !.
+find.gfp P _ :- coq.error "did not recognise a gfp: " {coq.term->string P}.
+
+%% [xfind.gfp L B] tries to recognise [gfp ?B] as a partial application of [L]
+% L is given reversed so that it is easier to pop elements from the end:
+% xfind.gfp [X3,X2,X1] tries [app [X1,X2,X3]] first, then [app [X1,X2]], then [app [X1]]
+%
+func xfind.gfp list term -> term.
+%
+xfind.gfp nil _ :- !, fail.
+xfind.gfp L B :- coq.unify-eq (app {std.rev L}) {{gfp lp:B}} ok, !.
+xfind.gfp (_::L) B :- xfind.gfp L B.
+
+%% [parse A N R P P' C X] reifies a goal [P] in order to apply [reification.tower]
+% 
+% A: Arity            the current arity
+% N: int    N=|A|     same as an int
+% R: REL A            the current relation (either [gfp B], or [`R] with [R: Chain B])
+% P: Prop             the current goal
+% ================ 
+% C: T                the skeleton for reification
+% X: fT A C           the reified value, such that [P ≡ pT R X]
+% P' ≡ R\ pT R X      the current goal abstracted over R, so that we can goal obtained
+%                      after applying [reification.tower] to
+%                      [forall R: Chain B, P' `R -> P' (b `R)]
+%
+func parse term, int, term, term -> (term -> term), term, term.
+%
+parse A N R
+  {{lp:P /\ lp:Q}}
+  (R\ app [{{and}}, P' R, Q' R])
+  (app [{{reification.cnj}}, C, D])
+  {{(lp:X,lp:Y)}} :- !,
+  parse A N R P P' C X, parse A N R Q Q' D Y.
+parse A N R
+  (prod V S P)
+  (R\ prod V S (x\ P' x R))
+  (app [{{reification.abs}},S,fun V S C])
+  (fun V S X) :- !,
+  pi x \ decl x V S ==> parse A N R (P x) (P' x) (C x) (X x).
+parse A N R
+  (app RL)
+  (R\ app [R|L])
+  {{reification.hol}}
+  (app [{{tuple}},A|L]) :-
+  std.split-at N {std.rev RL} L' R', !,
+  R'' = app {std.rev R'},
+  unify.gfps R R'',
+  std.rev L' L.
+parse _ _ _ P _ _ _ :-
+  coq.error "unrecognised subterm: " {coq.term->string P}.
+
+%% [unify.gfps R S] attempts to unify the rocq terms [R] and [S]
+%
+func unify.gfps term, term ->.
+unify.gfps R S :- coq.unify-eq R S ok, !.
+unify.gfps R S :- coq.error "found two distinct gfps:\n" {coq.term->string R} "\nand\n" {coq.term->string S}.
+
+
+%% [arity S A N] computes the arity of relation type S
+% A: Arity
+% N: int  N = |A|
+% S ≡ REL A
+%
+func arity term -> term, int.
+arity (prod V S T) (app [{{ABS}},S,fun V S A]) N':- !,
+  pi x \ decl x V S ==> arity (T x) (A x) N, N' is N + 1.
+arity {{Prop}} {{PRP}} 0 :- !.
+arity T A N :- whd1 T T', !, if (T = T') (fail) (arity T' A N).
+arity T _ _ :- coq.error "unrecognised arity:" {coq.term->string T}.
+
+%% [type.check R T] attempts to show [R: T], unifying elpi variables if necessary
+%
+func type.check term -> term.
+type.check R T :- std.assert-ok! (coq.typecheck R T) "given constr does not typecheck".
+
+%% printing debugging messages
+pred debug.say string ->.
+:if "DEBUG_COINDUCTION"
+debug.say S :- coq.notice S, fail.
+debug.say _.
+%% with an additional term
+pred debug.say.term string,term ->.
+:if "DEBUG_COINDUCTION"
+debug.say.term S U :-
+  coq.notice {std.string.concat " " [S,"=",{coq.term->string U}]}, fail.
+debug.say.term _ _.
+%% with an additional typechecking constraint
+pred debug.check string,term,term ->.
+:if "DEBUG_COINDUCTION"
+debug.check S U T :-
+  coq.notice {std.string.concat " " [S,"=",{coq.term->string U},":",{coq.term->string T}]},
+  type.check U T,
+  fail.
+debug.check _ _ _.
+
+%% apply a reification lemma through the Ltac wrapper [Tac] (see tactics.v). 
+%% this is a workaround until https://github.com/LPCIC/coq-elpi/issues/1136 is fixed. 
+func apply.ltac string, list argument, term, goal -> list sealed-goal.
+apply.ltac Tac Args PP G G' :-
+  type.check PP {{Prop}},
+  std.forall Args check.arg,
+  coq.ltac.call Tac Args G G' D,
+  if (D = ok) true (coq.error "coinduction: applying" Tac "failed:" D).
+
+func check.arg argument ->.
+check.arg (trm T) :- !, type.check T _.
+check.arg _.
+
+%% entrypoint for the coinduction tactic
+%% find the gfp, reifies the goal, apply [reification.tower],
+%% and change the resulting goal to a user-friendly one (i.e., without [pT])
+solve (goal _ _ P _ [str "start"] as G) G' :- !,
+  @ltacfail! 0 => std.do! [
+             debug.say "START",
+  	     find.gfp P B,
+	     debug.say.term "GFP" B,
+	     type.check B {{mon lp:S}},
+	     arity S A N,
+	     debug.check "ARITY" A {{Arity}},
+  	     parse A N {{gfp lp:B}} P P' C X,
+	     debug.say.term "P'" (fun _ _ P'),
+	     debug.check "C" C {{reification.T}},
+	     debug.check "X" X {{reification.fT lp:A lp:C}},
+	     PP = prod _ {{Chain lp:B}} (R\ prod _ (P' {{elem lp:R}}) (_\ P' {{body lp:B (elem lp:R)}})),
+	     debug.check "PP" PP {{Prop}},
+             debug.say "About to apply tower",
+	     % refine {{@reification.tower lp:A lp:C lp:B lp:X (_: lp:PP)}} G G',
+	     apply.ltac "coinduction_tower" [trm A, trm C, trm B, trm X, trm PP] PP G G',
+  ].
+
+%% entrypoint for the symmetric tactic
+%% reify the goal, apply [reification.by_symmetry],
+%% and change the resulting goals to user-friendly ones (i.e., without [pT])
+solve (goal _ _ P _ [str "symmetry", trm R] as G) G' :- !,
+  @ltacfail! 0 => std.do! [
+             debug.say "SYMMETRY",
+	     type.check R {{Chain lp:B}},
+	     type.check B {{mon lp:S}},
+	     arity S A N,
+ 	     debug.check "ARITY" A {{Arity}},
+	     std.assert! (N = 2) "not a binary relation",
+	     std.assert-ok! (coq.elaborate-skeleton _ {{Symmetrical converse lp:B lp:H}} BH)
+	        "the gfp is not defined throug a symmetric function",
+  	     parse A N {{body lp:B (elem lp:R)}} P P' C X,
+	     debug.say.term "P'" (fun _ _ P'),
+	     debug.check "C" C {{reification.T}},
+	     debug.check "X" X {{reification.fT lp:A lp:C}},
+	     PP = P' {{body lp:H (elem lp:R)}},
+	     sym.req A X PS,
+	     debug.check "PP" PP {{Prop}},
+             debug.say "About to apply by_symmetry",
+	     % refine {{@reification.by_symmetry _ lp:C lp:X lp:B lp:H lp:BH lp:R (_ : lp:PS) (_: lp:PP)}} G G',
+	     apply.ltac "coinduction_by_symmetry" [trm C, trm X, trm B, trm H, trm BH, trm R, trm PS, trm PP] PP G G',
+  ].
+
+
+%% [unpT X R P]: [P] is the user-friendly form of [reification.pT R X], for a
+% value [X] built by [parse]; it uses the names bound in [X], i.e., those of
+% the original goal
+%
+func unpT term, term -> term.
+unpT (fun N T F) R (prod N T G) :- !, pi x \ decl x N T ==> unpT (F x) R (G x).
+unpT (app [{{@pair}}, _, _, X, Y]) R (app [{{and}}, P, Q]) :- !, unpT X R P, unpT Y R Q.
+unpT (app [{{tuple}}, _ | L]) R (app [R | L]) :- !.
+unpT X _ _ :- coq.error "unrecognised reified value: " {coq.term->string X}.
+
+%% [rel.type A K T]: [T] is the user-friendly form of [reification.REL' A K],
+% i.e., [forall x1: X1, ..., forall xn: Xn, K] for [A] the arity
+% [ABS X1 (fun x1 => ... ABS Xn (fun xn => PRP))]
+%
+func rel.type term, term -> term.
+rel.type {{reification.PRP}} K K :- !.
+rel.type (app [{{reification.ABS}}, B, fun N _ Q]) K (prod N B T) :- !,
+  pi x \ decl x N B ==> rel.type (Q x) K (T x).
+rel.type A K {{reification.REL' lp:A lp:K}}.
+
+%% [swap R P Q] helper turns each [R x y] into [R y x]
+% (for goals produced by [unpT], where [R] only occurs as the head of such applications)
+%
+func swap term, term -> term.
+swap R (app [R, X, Y]) (app [R, Y, X]) :- !.
+swap R (prod N T F) (prod N T G) :- !, pi x \ swap R (F x) (G x).
+swap R (app [{{and}}, P, Q]) (app [{{and}}, P', Q']) :- !, swap R P P', swap R Q Q'.
+swap _ P P.
+
+%% [sym.req A X PS]: [PS] is the user-friendly form of the symmetry requirement
+% of [reification.by_symmetry], [forall R, pT R X -> pT R (converse_fT X)],
+% for [A] the arity and [X] the reified goal
+%
+func sym.req term, term -> term.
+sym.req A X PS :- std.do! [
+  rel.type A {{Prop}} T,
+  (pi r \ unpT X r (P r)),
+  (pi r \ swap r (P r) (Q r)),
+  coq.ltac.fresh-id "R" T RId, coq.id->name RId RN,
+  PS = prod RN T (r\ prod _ (P r) (_\ Q r))
+].
+
+%% [pparse M A B N R P P' CS C X]
+% M is the number of hypotheses to accumulate
+% B: mon S
+% A: Arity
+% N: int = |A|
+% P: Prop            (the current goal)
+% ================
+% CS: Ts A           the reified hypotheses
+% C: T
+% X: fT A C          the reified conclusion, such that P ≡ pTs CS R (pT R X) 
+% P' ≡ R\ pTs (tsnoc CS X) R (pT (N R) X)
+%                    a user friendly type for the next goal: [forall R, P' R]
+func pparse term, term, term, int, term, term -> (term -> term), term, term, term.
+pparse {{0}} B A N R P
+  (R\ prod _ (P' R) (_\ P' {{body lp:B lp:R}}))
+  {{@reification.tnil lp:A}}
+  C X :- !,
+  parse A N R P P' C X.
+pparse {{S lp:M}} B A N R {{lp:P -> lp:Q}}
+  (R\ prod _ (P' R) (_\ Q' R))
+  {{@reification.tcons lp:A lp:C lp:X lp:CS}}
+  D Y :- !,
+  parse A N R P P' C X,
+  pparse M B A N R Q Q' CS D Y.
+
+%% entrypoint for the accumulate tactic
+%% reifies the goal, apply [reification.ptower],
+%% and change the resulting goal to a user-friendly one (i.e., without [pT])
+solve (goal _ _ P _ [str "accumulate", trm R, trm M] as G) G' :- !,
+  @ltacfail! 0 => std.do! [
+   	     debug.say "ACCUMULATE",
+	     type.check R {{Chain lp:B}},
+	     type.check B {{mon lp:S}},
+	     arity S A N,
+ 	     debug.check "ARITY" A {{Arity}},
+  	     pparse M B A N {{elem lp:R}} P P' CS C X,
+	     debug.say.term "P' `R:" (P' {{elem lp:R}}),
+	     debug.check "CS" CS {{reification.Ts lp:A}},
+	     debug.check "C" C {{reification.T}},
+	     debug.check "X" X {{reification.fT lp:A lp:C}},
+	     PP = prod _ {{Chain lp:B}} (R\ P' {{elem lp:R}}),
+	     debug.check "PP" PP {{Prop}},
+             debug.say "About to apply ptower",
+	     % refine {{(@reification.ptower lp:A lp:B lp:CS lp:C lp:X (_: lp:PP) lp:R)}} G G'
+	     apply.ltac "coinduction_ptower" [trm A, trm B, trm CS, trm C, trm X, trm PP, trm R] PP G G'
+  ].
+
+solve (goal _ _ _ _ L) _ :-
+  coq.error "Invalid arguments for elpi coinduction: " L
+  "Please use one of [start, symmetry (R), accumulate (R) (n)]".
